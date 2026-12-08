@@ -51,11 +51,14 @@ function parseRows(screen) {
  * always killed afterwards.
  *
  * Scope: only the picker's **CLI** tab, which is what `/resume` opens on. The
- * `Other` tab lists conversations the Antigravity app / IDE / hub created in
- * other workspaces; those are not the CLI's conversations, so this gateway
- * never shows, renames or deletes them. `Tab` is never sent, and a capture
- * that turns out to hold rows from another workspace is rejected instead of
- * being mixed into the list.
+ * `Other` tab lists conversations the Antigravity app / IDE / hub created;
+ * those are not the CLI's conversations, so this gateway never shows, renames
+ * or deletes them. `Tab` is never sent and every scrape starts a fresh tmux
+ * session, so the picker is always on its CLI tab.
+ *
+ * Note that the CLI tab itself is not limited to the current directory: a
+ * conversation the CLI started elsewhere shows up there with a workspace
+ * column, and that row is part of the list.
  */
 export async function scrapeResume({ cfg, ssh, cwd }) {
   const name = `${cfg.terminal.sessionPrefix}-scrape`
@@ -121,23 +124,36 @@ export async function scrapeResume({ cfg, ssh, cwd }) {
         const out = await capture()
         const f = FOOT.exec(out)
         const rows = parseRows(out)
-        // Rows in the CLI tab are all in the current workspace, so the picker
-        // prints no workspace column for them. A workspace column means the
-        // capture is showing conversations from somewhere else (the `Other`
-        // tab) — refuse rather than mix someone else's sessions into the list.
-        const foreign = rows.find((r) => r.workspace)
-        if (foreign) {
-          throw new Error(
-            `the resume picker is showing conversations from another workspace ` +
-              `("${foreign.title}" — ${foreign.workspace}); only the CLI tab of ` +
-              `the agent's own /resume picker is read`,
-          )
-        }
+        // Scope note: the CLI tab legitimately lists conversations the CLI
+        // started in *other* directories too, and prints a workspace column for
+        // those. So a workspace column is not a sign that we drifted onto the
+        // `Other` tab — it is just another CLI conversation, and it belongs in
+        // the list. What keeps us on the CLI tab is that `Tab` is never sent
+        // and every scrape runs in a fresh tmux session, where the picker opens
+        // on CLI.
         if (!f) {
           const key = rows.map((r) => `${r.title}|${r.steps}|${r.ago}`).join("\n")
           agreed = key && key === previous ? agreed + 1 : 0
           previous = key
           if (rows.length && agreed >= 1) {
+            // No footer: either the whole list fits on one page, or the footer
+            // has not been painted yet. A half-painted screen used to be taken
+            // as the complete list, so ask the picker: page right once. A single
+            // page does not move; a longer list repaints and shows its footer.
+            await keys("Right")
+            await sleep(450)
+            const probe = await capture()
+            const probedRows = parseRows(probe)
+            const probeKey = probedRows.map((r) => `${r.title}|${r.steps}|${r.ago}`).join("\n")
+            if (FOOT.test(probe) || probeKey !== key) {
+              // There is more than one page: go back to the first one and let
+              // the pagination branch place every slice by index.
+              await keys("Left", 8)
+              await sleep(450)
+              agreed = 0
+              previous = null
+              continue
+            }
             rows.forEach((row, i) => byIndex.set(i, { ...row, rank: i }))
             total = rows.length
             placed = true
