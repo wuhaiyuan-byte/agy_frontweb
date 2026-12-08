@@ -1,0 +1,9 @@
+node_modules/
+data/
+config.json
+*.log
+.DS_Store
+work/
+.opencode/
+retro-breakout/
+__pycache__/

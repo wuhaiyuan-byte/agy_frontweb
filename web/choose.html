@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agyssh · 选择视图</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  body { display: grid; place-items: center; }
+  .choose { width: min(860px, calc(100% - 48px)); padding: 40px 0 56px; }
+  .choose h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+  .choose .lede { margin: 0 0 28px; color: var(--text-muted); font-size: var(--fs-small); line-height: var(--lh-large); }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card {
+    display: block; padding: 18px 20px 20px; text-decoration: none; color: inherit;
+    background: var(--bg-surface); border: 1px solid var(--border-base);
+    border-radius: var(--r-lg); box-shadow: var(--elev-raised);
+    transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+  }
+  .card:hover { border-color: var(--border-strong); box-shadow: var(--elev-floating); }
+  .card h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+  .card .tag { display: inline-block; margin-bottom: 10px; font-size: 11px; font-weight: var(--fw-medium);
+    padding: 1px 7px; border-radius: 999px; background: var(--bg-layer-2); color: var(--text-muted); }
+  .card p { margin: 0 0 12px; font-size: var(--fs-small); line-height: var(--lh-large); color: var(--text-muted); }
+  .card ul { margin: 0; padding-inline-start: 18px; font-size: var(--fs-small); line-height: var(--lh-base); color: var(--text-muted); }
+  .card li { margin: 3px 0; }
+  .card li b { color: var(--text-base); font-weight: var(--fw-medium); }
+  .foot { margin-top: 22px; font-size: 12px; color: var(--text-faint); line-height: var(--lh-base); }
+  @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main class="choose">
+  <h1>选一个视图</h1>
+  <p class="lede">两个视图连的是同一台远端机器、同一个 agy。随时可以在顶部切换。</p>
+
+  <div class="cards">
+    <a class="card" href="/">
+      <span class="tag">结构化</span>
+      <h2>聊天视图</h2>
+      <p>把 agent 的事件重新画成网页界面。</p>
+      <ul>
+        <li><b>授权是 HTML 弹窗</b>，鼠标点 Allow / Deny</li>
+        <li>模型 / 思考级别 / 模式用下拉切换</li>
+        <li>斜杠命令补全菜单</li>
+        <li>工具调用是扁平行，可展开看输出和 diff</li>
+        <li>历史由网关自己存，重启网关也还在</li>
+        <li>手机上能用</li>
+        <li>聚合 / 进度 / spinner 追不上原生 TUI</li>
+      </ul>
+    </a>
+
+    <a class="card" href="/term.html">
+      <span class="tag">原样透传</span>
+      <h2>终端视图</h2>
+      <p>网页 SSH 终端，显示 agent 自己的 TUI，一个像素不改。</p>
+      <ul>
+        <li><b>和 SSH 里看到的完全一样</b>：聚合、进度、spinner、耗时全有</li>
+        <li>tmux 在远端跑，<b>刷新 / 断网 / 换设备都能接回同一个画面</b></li>
+        <li>斜杠命令、/model、/diff、/resume 全是原生</li>
+        <li>授权是 TUI 内联提示，<b>按键确认，没有 HTML 弹窗</b></li>
+        <li>等于给了 SSH key 一个完整 shell（安全权衡）</li>
+        <li>手机上体验差</li>
+      </ul>
+    </a>
+  </div>
+
+  <p class="foot">
+    想跑 opencode 的 TUI 而不是 agy：<code>config.json</code> → <code>terminal.command</code> 改成 <code>opencode</code>。
+  </p>
+</main>
+</body>
+</html>

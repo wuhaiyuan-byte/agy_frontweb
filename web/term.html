@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agyssh · 终端</title>
+<link rel="stylesheet" href="/vendor/xterm.css">
+<link rel="stylesheet" href="/style.css">
+<style>
+  html, body { height: 100%; }
+  #term-app { display: flex; flex-direction: column; height: 100vh; background: var(--bg-page); }
+  #term-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--sidebar-w, 260px) 5px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  #term-side {
+    display: flex; flex-direction: column; gap: 8px; padding: 12px 10px;
+    background: var(--bg-page); border-right: 1px solid var(--border-muted);
+    min-width: 0; min-height: 0; overflow: hidden;
+  }
+  #term-side .head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px; flex: none; }
+  #term-side .head span { font-size: 11px; font-weight: var(--fw-medium); letter-spacing: .05em;
+    text-transform: uppercase; color: var(--text-faint); }
+  .head .count { font-weight: var(--fw-regular); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  #ts-convs { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: 0 4px; }
+  #ts-search { margin: 0 6px 4px; width: auto; flex: none; }
+
+  .ts-item {
+    display: block; padding: 6px 8px; border-radius: var(--r-md); cursor: pointer;
+    color: var(--text-muted); text-decoration: none; border: 1px solid transparent;
+    transition: background .12s var(--ease), color .12s var(--ease);
+  }
+  .ts-item:hover { background: var(--overlay-hover); color: var(--text-base); }
+  .ts-item.current { background: var(--overlay-pressed); color: var(--text-base); border-color: var(--border-muted); }
+  .ts-top { display: flex; align-items: baseline; gap: 6px; }
+  .ts-name { flex: 1; min-width: 0; font-size: var(--fs-small); line-height: var(--lh-compact);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ts-item.current .ts-name { font-weight: var(--fw-medium); color: var(--text-base); }
+  .ts-item.current .ts-name::before { content: "[CURRENT] "; color: var(--text-faint); font-weight: var(--fw-regular); }
+  .ts-steps { flex: none; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+  .ts-ws { display: inline-block; margin-top: 1px; font: 10.5px var(--font-mono); color: var(--text-faint);
+    background: var(--bg-layer-2); border-radius: 4px; padding: 0 4px; }
+
+  /* tab strip */
+  #term-tabs {
+    display: flex; align-items: center; gap: 2px; flex: none;
+    padding: 6px 10px 0; background: var(--bg-page);
+    border-bottom: 1px solid var(--border-muted); overflow-x: auto;
+  }
+  .tab {
+    display: inline-flex; align-items: center; gap: 6px; flex: none;
+    padding: 5px 10px; font-size: var(--fs-small); line-height: var(--lh-base);
+    color: var(--text-muted); background: transparent;
+    border: 1px solid transparent; border-bottom: 0;
+    border-radius: var(--r-sm) var(--r-sm) 0 0; cursor: pointer;
+    transition: background .12s var(--ease), color .12s var(--ease);
+  }
+  .tab:hover { background: var(--overlay-hover); color: var(--text-base); }
+  .tab.active { background: var(--bg-surface); color: var(--text-base); border-color: var(--border-muted); }
+  .tab .x { color: var(--icon-faint); font-size: 13px; padding: 0 2px; }
+  .tab .x:hover { color: var(--state-fg-danger); }
+  .tab-new { color: var(--text-faint); padding: 5px 8px; }
+
+  .term-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+  #term-panes { flex: 1 1 0; min-height: 0; position: relative; background: var(--bg-page); }
+  .term-pane { position: absolute; inset: 0; padding: 8px 12px 4px; display: none; overflow: hidden; }
+  .term-pane.active { display: block; }
+  .term-host { height: 100%; width: 100%; overflow: hidden; }
+
+  #term-input-row {
+    display: flex; gap: 8px; align-items: center; flex: none;
+    padding: 8px 12px 10px; background: var(--bg-page);
+    border-top: 1px solid var(--border-muted);
+  }
+  #term-input-row .input { flex: 1 1 auto; font-family: var(--font-mono); font-size: 13px; }
+  #term-input-row .btn-primary { flex: none; }
+
+  #term-status {
+    padding: 5px 12px; font-size: 12px; color: var(--text-faint);
+    border-top: 1px solid var(--border-muted); background: var(--bg-surface);
+  }
+  #term-status.err { color: var(--state-fg-danger); }
+
+  #term-menu {
+    position: fixed; z-index: 50; min-width: 150px; padding: 4px;
+    background: var(--bg-surface); border: 1px solid var(--border-base);
+    border-radius: var(--r-md); box-shadow: var(--elev-floating);
+  }
+  #term-menu button {
+    display: block; width: 100%; text-align: start; padding: 6px 10px;
+    font-size: var(--fs-small); color: var(--text-base); background: transparent;
+    border: 0; border-radius: 4px; cursor: pointer;
+  }
+  #term-menu button:hover { background: var(--overlay-pressed); }
+  #term-menu[hidden] { display: none; }
+
+  .btn-ghost.mini-count { padding: 4px 10px; font-size: 12px; }
+  .btn-ghost.mini-count b { font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+  .btn-ghost.mini-count[data-empty="1"] { color: var(--text-faint); }
+  .font-btn { padding: 4px 8px; font-size: 12px; min-width: 26px; }
+
+  @media (max-width: 860px) {
+    #term-body { grid-template-columns: 1fr; }
+    #term-side { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="term-app">
+  <header id="topbar"></header>
+
+  <div id="term-body">
+    <aside id="term-side">
+      <div class="head"><span>对话 · /resume <b id="ts-count" class="count"></b></span>
+        <button id="ts-refresh" class="btn-ghost" type="button" style="padding:2px 8px;font-size:12px" title="重新读取 agent 的 /resume 列表">刷新</button>
+      </div>
+      <input id="ts-search" class="input" spellcheck="false" autocomplete="off" placeholder="搜索，或 title:…">
+      <nav id="ts-convs"></nav>
+    </aside>
+
+    <div id="sidebar-resizer" class="resizer" title="拖动调整宽度（双击恢复默认）"></div>
+
+    <div class="term-main">
+      <div id="term-tabs"></div>
+      <div id="term-panes"></div>
+      <form id="term-input-row" autocomplete="off">
+        <input id="term-input" class="input" spellcheck="false" placeholder="在这里打字，回车发送（Shift+回车换行）">
+        <button type="submit" class="btn-primary">发送</button>
+      </form>
+    </div>
+  </div>
+
+  <footer id="term-status">连接中…</footer>
+</div>
+
+<div id="term-menu" hidden>
+  <button type="button" data-act="copy">复制</button>
+  <button type="button" data-act="paste">粘贴</button>
+  <button type="button" data-act="clear">清屏</button>
+  <button type="button" data-act="selectall">全选</button>
+</div>
+
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-canvas.js"></script>
+<script type="module" src="/term.js"></script>
+</body>
+</html>

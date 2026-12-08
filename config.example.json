@@ -1,0 +1,53 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8977,
+    "authToken": "",
+    "trustProxy": false,
+    "sessionTtlHours": 24
+  },
+  "ssh": {
+    "mode": "ssh",
+    "host": "203.0.113.10",
+    "port": 22,
+    "username": "agyweb",
+    "privateKeyPath": "/etc/agyssh/id_ed25519",
+    "passphrase": "",
+    "password": "",
+    "runner": "/opt/agy-web/agy-runner",
+    "useRunner": true,
+    "workdirRoot": "/srv",
+    "defaultWorkdir": "",
+    "readyTimeoutMs": 20000,
+    "keepAliveIntervalMs": 20000
+  },
+  "acp": {
+    "agentBinary": "agy",
+    "idleTimeoutMs": 1800000,
+    "autoApprove": false,
+    "authMethod": "oauth-personal",
+    "resumeAgentContext": false,
+    "defaultThoughtLevel": "medium"
+  },
+  "sessions": {
+    "maxLive": 3
+  },
+  "compliance": {
+    "singleUserOnly": true,
+    "maxPromptsPerMinute": 12,
+    "maxConcurrentClients": 8,
+    "auditLog": "data/audit.log"
+  },
+  "terminal": {
+    "enabled": true,
+    "persistent": false,
+    "command": "agy",
+    "conversationCommand": "agy --conversation {id}",
+    "sessionPrefix": "agyssh",
+    "tmuxOptions": ["mouse off", "history-limit 20000"],
+    "idleKillMinutes": 30
+  },
+  "conversations": {
+    "command": ""
+  }
+}

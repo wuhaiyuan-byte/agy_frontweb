@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agyssh · 会话</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  html, body { height: 100%; }
+  #s-app { display: flex; flex-direction: column; height: 100vh; background: var(--bg-page); }
+  #s-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 8px; padding: 0 10px 10px; }
+  #s-rail { display: flex; flex-direction: column; gap: 2px; padding: 10px 6px; min-width: 0; }
+  .rail-h { font-size: var(--fs-small); font-weight: var(--fw-medium); color: var(--text-base); padding: 6px 8px 8px; }
+  .rail-item {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+    border-radius: var(--r-sm); color: var(--text-muted); font-size: var(--fs-small);
+    text-decoration: none; cursor: pointer;
+    transition: background .12s var(--ease), color .12s var(--ease);
+  }
+  .rail-item:hover { background: var(--overlay-hover); color: var(--text-base); }
+  .rail-item.on { color: var(--text-base); font-weight: var(--fw-medium); }
+  .rail-gap { height: 10px; }
+
+  #s-card {
+    display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    background: var(--bg-surface); border: 1px solid var(--border-muted);
+    border-radius: var(--r-xl); overflow: hidden;
+  }
+  #s-search-wrap { padding: 22px 24px 6px; flex: none; }
+  #s-search {
+    width: 100%; max-width: 720px; margin: 0 auto; display: block;
+    padding: 8px 12px; font-size: var(--fs-base);
+    background: var(--bg-layer-1); border: 1px solid var(--border-muted);
+    border-radius: var(--r-md); color: var(--text-base); outline: none;
+    transition: border-color .15s var(--ease);
+  }
+  #s-search:focus { border-color: var(--border-focus); }
+  #s-list { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 8px 24px 24px; }
+  .s-inner { max-width: 720px; margin: 0 auto; }
+  .s-group { margin-top: 18px; }
+  .s-group:first-child { margin-top: 6px; }
+  .s-group-h { font-size: var(--fs-small); font-weight: var(--fw-medium); color: var(--text-faint); padding: 4px 0 6px; }
+  .s-row {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    padding: 8px 10px; border-radius: var(--r-sm);
+    color: var(--text-base); text-decoration: none; cursor: pointer;
+    border: 0; background: transparent; text-align: start;
+    transition: background .12s var(--ease);
+  }
+  .s-row:hover { background: var(--overlay-hover); }
+  .s-avatar {
+    width: 18px; height: 18px; flex: none; border-radius: 5px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10.5px; font-weight: 600; color: #fff; background: var(--grey-700);
+  }
+  .s-title { flex: 1 1 auto; min-width: 0; font-size: var(--fs-base);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .s-meta { flex: none; font-size: var(--fs-small); color: var(--text-faint);
+    font-variant-numeric: tabular-nums; }
+  .s-proj { flex: none; font-size: var(--fs-small); color: var(--text-faint);
+    max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .s-empty { padding: 28px 4px; font-size: var(--fs-small); color: var(--text-faint); }
+  @media (max-width: 860px) {
+    #s-body { grid-template-columns: 1fr; }
+    #s-rail { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="s-app">
+  <header id="topbar"></header>
+
+  <div id="s-body">
+    <aside id="s-rail">
+      <div class="rail-h">对话</div>
+      <a class="rail-item on" href="/sessions">会话列表</a>
+      <div class="rail-gap"></div>
+      <a class="rail-item" href="/term.html">终端视图</a>
+      <a class="rail-item" href="/">聊天视图</a>
+      <div class="rail-gap"></div>
+      <span class="rail-item" id="s-refresh" title="重新读取 agent 的 /resume 列表">刷新列表</span>
+    </aside>
+
+    <main id="s-card">
+      <div id="s-search-wrap">
+        <input id="s-search" spellcheck="false" autocomplete="off" placeholder="Search sessions">
+      </div>
+      <div id="s-list"><div class="s-inner" id="s-inner"></div></div>
+    </main>
+  </div>
+</div>
+<script type="module" src="/sessions.js"></script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+#!/bin/sh
+# agy-runner — the only command the gateway's SSH key is allowed to run.
+#
+# Install it on the agent host and lock it in ~/.ssh/authorized_keys:
+#
+#   restrict,pty,command="/opt/agy-web/agy-runner" ssh-ed25519 AAAA... agyweb
+#
+# With `command=`, sshd ignores whatever the client asked for and runs this
+# script instead; the client's original command is available in
+# $SSH_ORIGINAL_COMMAND. Without `command=`, the gateway invokes this script
+# with arguments and they arrive in "$@". Both are handled below.
+#
+# This script is the security boundary: it can only start an `agy acp --stdio`
+# server inside an allow-listed workdir. It never reads, prints or forwards any
+# Antigravity credential.
+
+set -eu
+
+AGY_BIN="${AGY_BIN:-$HOME/.local/bin/agy}"
+WORKDIR_ROOT="${AGY_WORKDIR_ROOT:-/srv}"
+ALLOWED_ENV="GEMINI_API_KEY GOOGLE_CLOUD_PROJECT GOOGLE_CLOUD_LOCATION AGY_ACCOUNT"
+
+die() { echo "agy-runner: $*" >&2; exit 64; }
+
+# ---------------------------------------------------------------- parse args
+# Values are restricted to a conservative charset so they survive word
+# splitting and can never be interpreted as shell syntax.
+safe_re='^[A-Za-z0-9._/@:+=-]+$'
+
+raw="${SSH_ORIGINAL_COMMAND:-$*}"
+workdir=""
+auth="oauth-personal"
+
+for tok in $raw; do
+  case "$tok" in
+    workdir=*)
+      workdir=${tok#workdir=}
+      ;;
+    auth=*)
+      auth=${tok#auth=}
+      ;;
+    env_*=*)
+      name=${tok#env_}
+      name=${name%%=*}
+      value=${tok#*=}
+      case " $ALLOWED_ENV " in
+        *" $name "*) ;;
+        *) die "env var not allowed: $name" ;;
+      esac
+      printf '%s' "$value" | grep -Eq "$safe_re" || die "unsafe value for $name"
+      export "$name=$value"
+      ;;
+    */agy-runner|agy-runner|*/agy-runner.sh)
+      ;; # the command word itself, present when parsing SSH_ORIGINAL_COMMAND
+    *)
+      die "unsupported argument: $tok"
+      ;;
+  esac
+done
+
+# ------------------------------------------------------------------ validate
+[ -n "$workdir" ] || die "workdir=... is required"
+case "$workdir" in
+  /*) ;;
+  *) die "workdir must be absolute" ;;
+esac
+printf '%s' "$workdir" | grep -Eq "$safe_re" || die "unsafe workdir"
+case "$workdir" in
+  "$WORKDIR_ROOT"|"$WORKDIR_ROOT"/*) ;;
+  *) die "workdir must live under $WORKDIR_ROOT" ;;
+esac
+case "$workdir" in
+  *..*) die "workdir must not contain .." ;;
+esac
+[ -d "$workdir" ] || die "workdir does not exist: $workdir"
+
+case "$auth" in
+  oauth-personal) ;;
+  gemini-api-key)
+    [ -n "${GEMINI_API_KEY:-}" ] || die "auth=gemini-api-key requires env_GEMINI_API_KEY"
+    ;;
+  agent-platform)
+    [ -n "${GOOGLE_CLOUD_PROJECT:-}" ] || die "auth=agent-platform requires env_GOOGLE_CLOUD_PROJECT"
+    ;;
+  *) die "unknown auth method: $auth" ;;
+esac
+
+[ -x "$AGY_BIN" ] || die "agy binary not found or not executable: $AGY_BIN"
+
+# ---------------------------------------------------------------------- exec
+# `exec` replaces this shell, so there is no extra process to leak the
+# environment to and no shell left behind on the host.
+cd "$workdir"
+exec "$AGY_BIN" acp --stdio --add-dir "$workdir"
