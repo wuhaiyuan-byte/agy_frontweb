@@ -1,5 +1,7 @@
 # agyssh
 
+**中文** · [English](README.en.md)
+
 网页前端 + Node.js 网关，通过 **SSH** 连接到远端 Linux，用 **ACP（Agent Client Protocol）** 驱动远端**未修改的官方 `agy`**（Google Antigravity CLI）。
 
 ```
