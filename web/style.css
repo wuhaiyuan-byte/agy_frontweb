@@ -87,23 +87,64 @@
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas,
     "Liberation Mono", "DejaVu Sans Mono", "Courier New", monospace;
 
-  --fs-base: 14px;
-  --fs-small: 13px;
-  --lh-base: 20px;
-  --lh-large: 150%;
-  --lh-compact: 16px;
+  /* ---- type scale: 6 sizes, 4 integer line-heights, 5 weights ----
+     Every size/weight/line-height in the UI must come from here. Percentages
+     and `em` are avoided on purpose: they produced fractional values like
+     22.4px and 12.88px that no one chose. */
+  --fs-2xs: 11px;   /* badges, counters */
+  --fs-xs: 12px;    /* helper text, inline code */
+  --fs-sm: 13px;    /* secondary, metadata */
+  --fs-md: 14px;    /* body, controls */
+  --fs-lg: 16px;    /* small headings */
+  --fs-xl: 20px;    /* headings */
+
+  --lh-tight: 14px;    /* 11px */
+  --lh-compact: 16px;  /* 12px */
+  --lh-base: 20px;     /* 13px */
+  --lh-large: 24px;    /* 14px body */
+
+  --fw-normal: 400;
   --fw-regular: 440;
   --fw-medium: 530;
+  --fw-semibold: 600;
   --fw-bold: 670;
+
+  /* kept for compatibility with existing rules */
+  --fs-base: var(--fs-md);
+  --fs-small: var(--fs-sm);
+
+  /* ---- spacing: 7 steps on a 4px grid ---- */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 12px;
+  --sp-6: 16px;
+  --sp-7: 24px;
+
+  /* ---- sizes ---- */
+  --control-h-sm: 24px;
+  --control-h-md: 28px;
+  --control-h-lg: 32px;
+  --col-side: 240px;
+  --col-content: 720px;
 
   --container-session: 744px;
   --gap-s: 16px;
   --gap-m: 20px;
 
+  /* ---- radii: 4 steps + pill ---- */
+  --r-xs: 4px;
   --r-sm: 6px;
   --r-md: 8px;
-  --r-lg: 10px;
-  --r-xl: 14px;
+  --r-lg: 12px;
+  --r-xl: 14px; /* legacy alias */
+  --r-pill: 999px;
+
+  /* ---- shadows: 3 steps ---- */
+  --sh-1: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 1px 1.5px rgba(0, 0, 0, 0.1);
+  --sh-2: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.08);
+  --sh-3: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 12px 32px -8px rgba(0, 0, 0, 0.16);
 
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -176,9 +217,11 @@ body {
   background: var(--bg-page);
   color: var(--text-base);
   font-family: var(--font-sans);
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
   font-weight: var(--fw-regular);
-  line-height: var(--lh-large);
+  /* 20px, not the body's 14px line box: small text (11/12/13px) inherits this,
+     and 24px made every caption float. Body copy opts into --lh-large itself. */
+  line-height: var(--lh-base);
   letter-spacing: 0;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
@@ -202,7 +245,7 @@ textarea {
 
 #app {
   display: grid;
-  grid-template-columns: var(--sidebar-w, 260px) 5px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w, var(--col-side)) 5px minmax(0, 1fr);
   height: 100vh;
   background: var(--bg-page);
 }
@@ -275,9 +318,9 @@ textarea {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
+  gap: var(--sp-3);
+  height: var(--control-h-md);
+  padding: 0 var(--sp-4);
   flex: none;
   border: 0;
   border-radius: var(--r-sm);
@@ -328,9 +371,9 @@ textarea {
 .ag-usage {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  height: 32px;
-  padding: 0 13px;
+  gap: var(--sp-5);
+  height: var(--control-h-lg);
+  padding: 0 var(--sp-5);
   flex: none;
   border: 1px solid var(--border-muted);
   border-radius: 999px;
@@ -356,11 +399,12 @@ textarea {
 .ag-u-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-3);
 }
 
 .ag-u-label {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-tight);
   font-weight: var(--fw-medium);
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -370,8 +414,8 @@ textarea {
 .ag-u-bar {
   display: inline-block;
   width: 44px;
-  height: 4px;
-  border-radius: 2px;
+  height: var(--sp-1);
+  border-radius: var(--r-xs);
   background: var(--grey-400);
   overflow: hidden;
 }
@@ -391,7 +435,7 @@ textarea {
 }
 
 .ag-u-pct {
-  font: 11.5px var(--font-mono);
+  font: var(--fs-2xs)/var(--lh-tight) var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--text-base);
 }
@@ -405,12 +449,12 @@ textarea {
   overflow-y: auto;
   padding: 12px 14px;
   border: 1px solid var(--border-base);
-  border-radius: var(--r-md, 8px);
+  border-radius: var(--r-md);
   background: var(--bg-surface);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--sh-3);
   color: var(--text-muted);
-  font-size: 11.5px;
-  line-height: 1.5;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-base);
 }
 
 .ag-u-card.open {
@@ -480,7 +524,7 @@ textarea {
   margin-top: 10px;
   padding-top: 9px;
   border-top: 1px solid var(--border-muted);
-  font: 10.5px var(--font-mono);
+  font: var(--fs-2xs) var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--text-faint);
   white-space: nowrap;
@@ -587,20 +631,32 @@ textarea {
 .input,
 .select {
   width: 100%;
-  padding: 7px 10px;
+  height: var(--control-h-lg);
+  padding: 0 var(--sp-5);
   background: var(--bg-surface);
   color: var(--text-base);
   border: 1px solid var(--border-base);
   border-radius: var(--r-md);
-  font-size: var(--fs-small);
-  line-height: 1.4;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-base);
   outline: none;
-  box-shadow: var(--elev-input);
+  box-shadow: var(--sh-1);
   transition: border-color 0.15s var(--ease);
 }
 
 .input {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+}
+
+/* Our own arrow, so every select looks the same on every platform. Inputs must
+   not get it — they have nothing to open. */
+.select {
+  padding-right: 28px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23808080' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
 }
 
 .input:hover,
@@ -898,8 +954,8 @@ textarea {
   background: var(--bg-page);
 }
 
-.usage {
-  font: 11.5px var(--font-mono);
+#usage {
+  font: var(--fs-2xs)/var(--lh-tight) var(--font-mono);
   color: var(--text-faint);
   white-space: nowrap;
 }
@@ -921,20 +977,23 @@ textarea {
 }
 
 .empty-title {
-  font-size: 17px;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-large);
   font-weight: var(--fw-medium);
   color: var(--text-base);
-  margin-bottom: 8px;
+  margin-bottom: var(--sp-4);
 }
 
 .empty-sub {
-  font-size: var(--fs-small);
+  font-size: var(--fs-sm);
   color: var(--text-faint);
-  line-height: var(--lh-large);
+  line-height: var(--lh-base);
 }
 
 .empty code {
   font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-compact);
   color: var(--text-muted);
 }
 
@@ -1017,28 +1076,28 @@ textarea {
 }
 
 .md h1 {
-  font-size: 17px;
-  font-weight: 600;
-  margin: 28px 0 12px;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-bold);
+  margin: var(--sp-7) 0 var(--sp-5);
 }
 
 .md h2 {
-  font-size: 15px;
-  font-weight: 600;
-  margin: 24px 0 10px;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
+  margin: var(--sp-6) 0 var(--sp-4);
 }
 
 .md h3 {
-  font-size: 14px;
-  font-weight: var(--fw-bold);
-  margin: 20px 0 8px;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  margin: var(--sp-5) 0 var(--sp-3);
 }
 
 .md h4 {
-  font-size: 14px;
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--text-muted);
-  margin: 20px 0 8px;
+  margin: var(--sp-5) 0 var(--sp-3);
 }
 
 .md > :first-child {
@@ -1046,13 +1105,13 @@ textarea {
 }
 
 .md p {
-  margin: 0 0 12px;
+  margin: 0 0 var(--sp-5);
 }
 
 .md ul,
 .md ol {
-  margin: 8px 0 12px;
-  padding-inline-start: 32px;
+  margin: var(--sp-4) 0 var(--sp-5);
+  padding-inline-start: var(--sp-7);
   list-style-position: outside;
 }
 
@@ -1069,7 +1128,12 @@ textarea {
 }
 
 .md li + li {
-  margin-top: 4px;
+  margin-top: var(--sp-2);
+}
+
+/* Without this the browser's default 700 leaks in, outside our weight scale. */
+.md strong {
+  font-weight: var(--fw-semibold);
 }
 
 .md a {
@@ -1083,30 +1147,31 @@ textarea {
 }
 
 .md blockquote {
-  border-inline-start: 0.5px solid var(--border-base);
+  border-inline-start: 2px solid var(--border-base);
   color: var(--text-muted);
-  margin: 1rem 0;
-  padding-inline-start: 0.5rem;
+  margin: var(--sp-5) 0;
+  padding-inline-start: var(--sp-4);
   font-style: normal;
 }
 
 .md hr {
   border: none;
   height: 0;
-  margin: 32px 0;
+  margin: var(--sp-7) 0;
 }
 
 .md code {
   font-family: var(--font-mono);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-regular);
   background: var(--code-inline-bg);
-  border-radius: 4px;
-  padding: 0 4px;
-  font-size: 0.92em;
+  border-radius: var(--r-xs);
+  padding: 0 var(--sp-2);
+  /* A fixed size, not 0.92em — that produced 12.88px. */
+  font-size: var(--fs-xs);
 }
 
 .codeblock {
-  margin: 12px 0 24px;
+  margin: var(--sp-5) 0 var(--sp-7);
   background: var(--bg-layer-2);
   border: 0.5px solid var(--border-base);
   border-radius: var(--r-sm);
@@ -1118,7 +1183,7 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 4px 6px 4px 12px;
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-5);
   border-bottom: 0.5px solid var(--border-muted);
 }
 
@@ -1130,9 +1195,9 @@ textarea {
 }
 
 .copy-btn {
-  padding: 2px 8px;
-  font-size: 11px;
-  border-radius: 4px;
+  padding: var(--sp-1) var(--sp-4);
+  font-size: var(--fs-2xs);
+  border-radius: var(--r-xs);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-faint);
@@ -1147,9 +1212,9 @@ textarea {
 
 .md pre {
   margin: 0;
-  padding: 12px;
+  padding: var(--sp-5);
   overflow-x: auto;
-  font-size: var(--fs-small);
+  font-size: var(--fs-sm);
   line-height: var(--lh-base);
 }
 
@@ -1163,7 +1228,7 @@ textarea {
 /* ---------------------------------------------------------------- thoughts */
 
 .thought {
-  margin-top: 24px;
+  margin-top: var(--sp-7);
 }
 
 .thought details {
@@ -1718,4 +1783,33 @@ textarea {
   .top-controls .select {
     max-width: 110px;
   }
+}
+
+/* ------------------------------------------------------------------ login */
+/* One card, the same controls as everywhere else. */
+
+.login-wrap { display: grid; place-items: center; min-height: 100vh; margin: 0; background: var(--bg-page); }
+.login {
+  width: 340px; padding: var(--sp-7);
+  border: 1px solid var(--border-muted); border-radius: var(--r-lg);
+  background: var(--bg-surface); box-shadow: var(--sh-2);
+}
+.login h1 { margin: 0 0 var(--sp-1); font-size: var(--fs-lg); line-height: var(--lh-large); font-weight: var(--fw-medium); color: var(--text-base); }
+.login p { margin: 0 0 var(--sp-6); font-size: var(--fs-sm); line-height: var(--lh-base); color: var(--text-faint); }
+.login label { display: block; margin-bottom: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh-base); color: var(--text-muted); }
+.login input {
+  width: 100%; box-sizing: border-box; height: var(--control-h-lg);
+  padding: 0 var(--sp-4); font-size: var(--fs-md); line-height: var(--lh-base);
+  background: var(--bg-surface); color: var(--text-base);
+  border: 1px solid var(--border-base); border-radius: var(--r-md); outline: none;
+  transition: border-color 0.15s var(--ease);
+}
+.login input:focus { border-color: var(--border-focus); }
+.login button { margin-top: var(--sp-5); width: 100%; height: var(--control-h-lg); }
+.login .err { margin-top: var(--sp-4); min-height: 1.4em; font-size: var(--fs-sm); line-height: var(--lh-base); color: var(--state-fg-danger); }
+.login small { display: block; margin-top: var(--sp-5); font-size: var(--fs-xs); line-height: var(--lh-compact); color: var(--text-faint); }
+.login code {
+  font-family: var(--font-mono); font-size: var(--fs-xs);
+  background: var(--code-inline-bg); border-radius: var(--r-xs); padding: 0 var(--sp-2);
+  white-space: nowrap;
 }
