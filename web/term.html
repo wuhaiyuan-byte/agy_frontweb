@@ -9,7 +9,7 @@
 <style>
   html, body { height: 100%; }
   #term-app { display: flex; flex-direction: column; height: 100vh; background: var(--bg-page); }
-  #term-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--sidebar-w, 260px) 5px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  #term-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--sidebar-w, var(--col-side)) 5px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   #term-side {
     display: flex; flex-direction: column; gap: 8px; padding: 12px 10px;
     background: var(--bg-page); border-right: 1px solid var(--border-muted);

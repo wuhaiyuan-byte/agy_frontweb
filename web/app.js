@@ -20,6 +20,8 @@ const els = {
   usage: $("usage"),
   title: $("ch-title"),
   working: $("working"),
+  workingSpin: $("working-spin"),
+  cHint: $("c-hint"),
   workingText: $("working-text"),
   slash: $("slash-menu"),
   lList: $("l-list"),
@@ -253,6 +255,16 @@ function clearStream() {
   els.stream.appendChild(els.empty)
   els.empty.hidden = false
   state.parts = []
+}
+
+// Messages already painted the moment the user pressed send. The gateway echoes
+// every prompt back as a `user` event; that echo must not paint the bubble twice.
+const pendingEchoes = []
+
+/** Paints the user's own message right away, before the gateway answers. */
+function addUserNow(text) {
+  pendingEchoes.push(text)
+  addUser(text)
 }
 
 function addUser(text) {
@@ -613,6 +625,16 @@ function pushPlan(entries) {
 
 // --- permission ------------------------------------------------------------
 
+// The agent's TUI words its prompt "Read: /path" / "Command: …"; ACP only
+// sends a tool kind, so map it the same way.
+const PERM_LABEL = { read: "Read", execute: "Command", edit: "Edit" }
+const PERM_BUTTON = {
+  allow_once: "Yes, allow access",
+  allow_always: "Yes, and always allow",
+  reject_once: "No, deny access",
+  reject_always: "No, and always deny",
+}
+
 function pushPermission(msg) {
   hideEmpty()
   const tc = msg.toolCall ?? {}
@@ -620,18 +642,33 @@ function pushPermission(msg) {
   part.el.className = "p-perm"
   part.requestId = msg.requestId
 
+  const cat = msg.category || "Permission"
+  const label = PERM_LABEL[tc.kind] || "Target"
+  const target = msg.path || toolDetail(tc) || ""
+  part.permSummary = `${cat}${target ? ` · ${label} ${target}` : ""}`
+
   if (msg.resolved) {
     part.el.className = "p-note"
-    part.el.textContent = `已处理：${toolLabel(tc)}${tc.rawInput?.toolSummary ? ` · ${tc.rawInput.toolSummary}` : ""}`
+    part.el.textContent = `✓ 已处理：${part.permSummary}`
     return
   }
 
-  const d = toolDetail(tc)
+  // Same shape as the agent's own TUI prompt: category, the thing it wants,
+  // why, then the actions. `category` / `reason` / `path` come from the
+  // gateway — ACP carries none of them.
   part.el.innerHTML = `
-    <div class="hd"><span class="badge">需要确认</span><span class="ttl"></span></div>
+    <div class="hd"><span class="dot"></span><span class="cat"></span><span class="badge">需要确认</span></div>
+    <div class="row"><span class="k"></span><span class="v"></span></div>
+    <div class="row reason"><span class="k">Reason</span><span class="v"></span></div>
     <details><summary>查看详情</summary><pre></pre></details>
-    <div class="acts"></div>`
-  part.el.querySelector(".ttl").textContent = toolLabel(tc) + (d ? ` · ${d}` : "")
+    <div class="acts"></div>
+    <div class="hint">想永久允许？在终端视图里选第 2 项 —— 同一份 agy 配置，两边都生效。</div>`
+  part.el.querySelector(".cat").textContent = cat
+  part.el.querySelector(".row .k").textContent = label
+  part.el.querySelector(".row .v").textContent = target
+  const reasonRow = part.el.querySelector(".row.reason")
+  reasonRow.hidden = !msg.reason
+  reasonRow.querySelector(".v").textContent = msg.reason ?? ""
 
   const detail = []
   if (tc.rawInput) detail.push(typeof tc.rawInput === "string" ? tc.rawInput : JSON.stringify(tc.rawInput, null, 2))
@@ -649,10 +686,10 @@ function pushPermission(msg) {
     b.type = "button"
     b.className = String(opt.kind).startsWith("allow") ? "btn-primary" : "btn-ghost"
     b.dataset.kind = opt.kind ?? ""
-    b.textContent = opt.name
+    b.textContent = PERM_BUTTON[opt.kind] || opt.name
     b.addEventListener("click", () => {
       send({ t: "permission", requestId: msg.requestId, optionId: opt.optionId })
-      settlePermission(msg.requestId, opt.name)
+      settlePermission(msg.requestId, opt.kind ?? opt.name)
     })
     acts.appendChild(b)
   }
@@ -662,12 +699,39 @@ function pushPermission(msg) {
 function settlePermission(requestId, label) {
   const part = state.parts.find((p) => p.kind === "permission" && p.requestId === requestId)
   if (!part) return
+  const allowed = String(label).startsWith("allow")
   part.el.className = "p-note"
-  part.el.textContent = `已选择：${label}`
+  part.el.textContent = `${allowed ? "✓ 已允许" : "✕ 已拒绝"}：${part.permSummary || label}`
   scroll()
 }
 
 // --- working chip ----------------------------------------------------------
+
+// The agent's own TUI shows a braille spinner plus "Generating..." for the
+// whole turn, and swaps its footer hint to "esc to cancel". This mirrors that,
+// so a plain chat turn is not silent while the model is thinking.
+const SPIN_FRAMES = ["⡿", "⣾", "⣽", "⻻", "⢿", "⡟", "⣯", "⣷"]
+// Where the indicator lives when no turn is running (between the stream and the
+// composer); it is moved into the stream while a turn runs.
+const workingHome = els.working.parentElement
+const workingNext = els.working.nextElementSibling
+let spinTimer = 0
+let spinIndex = 0
+
+function startSpinner() {
+  if (spinTimer) return
+  spinTimer = setInterval(() => {
+    spinIndex = (spinIndex + 1) % SPIN_FRAMES.length
+    els.workingSpin.textContent = SPIN_FRAMES[spinIndex]
+  }, 110)
+}
+
+function stopSpinner() {
+  clearInterval(spinTimer)
+  spinTimer = 0
+  spinIndex = 0
+  els.workingSpin.textContent = SPIN_FRAMES[0]
+}
 
 function updateWorking() {
   let running = 0
@@ -684,9 +748,25 @@ function updateWorking() {
       }
     }
   }
-  const show = state.busy && running > 0
+  // Shown for the whole turn, not only while a tool is running.
+  const show = state.busy
   els.working.hidden = !show
-  if (show) els.workingText.textContent = `${running} ${names.join(", ")}`
+  els.cHint.hidden = !show
+  if (!show) {
+    stopSpinner()
+    // Put it back where it lives when idle, so the stream holds only messages.
+    if (els.working.parentElement !== workingHome) {
+      workingHome.insertBefore(els.working, workingNext)
+    }
+    return
+  }
+  els.workingText.textContent = running > 0 ? `${running} ${names.join(", ")}` : "Generating…"
+  startSpinner()
+  // It belongs in the conversation, directly under the last message — not
+  // pinned above the composer. appendChild moves it, so it stays last however
+  // many parts were added since.
+  els.stream.appendChild(els.working)
+  scroll()
 }
 
 function setBusy(busy) {
@@ -738,6 +818,9 @@ function connect() {
 
   ws.addEventListener("close", () => {
     state.ready = false
+    // A turn in flight can no longer report back; do not leave the composer
+    // stuck on the stop button.
+    setBusy(false)
     // An expired session closes the socket with 401; reconnecting would only
     // spin, so check once and hand over to the login page.
     sessionAlive().then((alive) => {
@@ -773,9 +856,15 @@ function handle(msg) {
     case "status":
       setBusy(!!msg.busy)
       break
-    case "user":
-      addUser(msg.text ?? "")
+    case "user": {
+      // The echo of a message already painted optimistically is dropped; a
+      // replayed one (reconnect, attach) is painted.
+      const text = msg.text ?? ""
+      const i = pendingEchoes.indexOf(text)
+      if (i >= 0) pendingEchoes.splice(i, 1)
+      else addUser(text)
       break
+    }
     case "thought_end":
       endThought(msg.ms ?? 0)
       break
@@ -1003,26 +1092,32 @@ function autosize() {
 function submit() {
   const text = els.input.value.trim()
   if (!text || state.busy) return
+  if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return
+
+  // Paint first: starting an agent can take seconds, and the user should see
+  // what they typed immediately, with "Generating…" right under it.
+  addUserNow(text)
+  els.input.value = ""
+  autosize()
+  hideSlash()
+  setBusy(true)
 
   if (!state.sessionId) {
     // No session yet. Opening the page must not start an agent process on its
     // own — §6 is about a human driving the harness, and a page load is not
     // that. So the session is created here, by the first thing the user typed,
     // and the text goes out as soon as the agent reports ready.
-    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return
     state.pendingPrompt = text
-    els.input.value = ""
-    autosize()
-    hideSlash()
     send({ t: "new", cwd: state.defaultCwd })
     return
   }
 
-  if (!state.ready) return
+  if (!state.ready) {
+    // Attached but not ready yet: queue it, `ready` sends it.
+    state.pendingPrompt = text
+    return
+  }
   send({ t: "prompt", text })
-  els.input.value = ""
-  autosize()
-  hideSlash()
 }
 
 function hideSlash() {

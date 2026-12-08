@@ -5,7 +5,7 @@
 
 const DEFAULTS = {
   height: 32,
-  width: 456,
+  width: 240,
   fontSize: 15,
   label: "Antigravity",
   accent: "#3b82f6", // the leading "A"
@@ -34,7 +34,7 @@ export function mountBlackHole(opts = {}) {
   label.style.cssText =
     `flex:none;display:inline-flex;align-items:center;height:100%;` +
     `padding:0 6px 0 ${Math.round(o.fontSize * 1.05)}px;` +
-    `font:600 ${o.fontSize}px/1 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;` +
+    `font:600 ${o.fontSize}px/20px Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;` +
     `letter-spacing:0.02em;color:${o.ink};white-space:nowrap;z-index:1;`
   if (o.label) {
     const first = document.createElement("b")

@@ -26,12 +26,10 @@ function dayBucket(ms) {
   return "更早"
 }
 
-const AVATAR_COLORS = ["#5c5c5c", "#3b5cf6", "#2eaf5a", "#ee7330", "#e4429e", "#623be2", "#0096b8"]
-
 function avatarFor(title) {
   let h = 0
   for (const ch of title) h = (h * 31 + ch.codePointAt(0)) >>> 0
-  return { letter: (title.trim()[0] ?? "?").toUpperCase(), color: AVATAR_COLORS[h % AVATAR_COLORS.length] }
+  return { letter: (title.trim()[0] ?? "?").toUpperCase() }
 }
 
 function render() {
@@ -70,7 +68,7 @@ function render() {
     a.href = c.id ? `/?c=${encodeURIComponent(c.id)}` : "#"
     const av = avatarFor(c.title)
     a.innerHTML = `
-      <span class="s-avatar" style="background:${av.color}"></span>
+      <span class="s-avatar"></span>
       <span class="s-title"></span>
       <span class="s-meta"></span>
       <span class="s-proj"></span>`
