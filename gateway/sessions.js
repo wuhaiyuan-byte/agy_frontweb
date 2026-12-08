@@ -347,6 +347,36 @@ export class AgentSession extends EventEmitter {
     return this.#ssh.writeFile(p, content)
   }
 
+  /**
+   * The ACP request carries no category or reason, but the agent's own TUI
+   * shows both ("File access" / "Reason: outside workspace"), so derive them
+   * here — otherwise the browser card is a bare tool name with no context.
+   */
+  #describePermission(toolCall) {
+    const kind = String(toolCall.kind ?? "")
+    const category =
+      kind === "read" ? "File access" : kind === "execute" ? "Command" : kind === "edit" ? "Edit" : "Permission"
+
+    const path =
+      toolCall.locations?.[0]?.path ??
+      toolCall.args?.Path ??
+      toolCall.args?.path ??
+      toolCall.rawInput?.Path ??
+      toolCall.rawInput?.path ??
+      null
+
+    let reason = ""
+    const root = this.#cfg.ssh?.workdirRoot
+    if (kind === "execute") {
+      reason = "run a command"
+    } else if (path && root && !String(path).startsWith(root)) {
+      reason = "outside workspace"
+    } else if (path) {
+      reason = "inside workspace"
+    }
+    return { category, reason, path }
+  }
+
   #onPermissionRequest(id, params) {
     const options = params.options ?? []
     const toolCall = params.toolCall ?? {}
@@ -368,7 +398,7 @@ export class AgentSession extends EventEmitter {
       this._permissions.set(requestId, { resolve, timer, peerId: id })
     })
 
-    this.#pushOnce({ t: "permission", requestId, toolCall, options })
+    this.#pushOnce({ t: "permission", requestId, toolCall, options, ...this.#describePermission(toolCall) })
     promise.then((result) => this.peer.respond(id, result))
   }
 
