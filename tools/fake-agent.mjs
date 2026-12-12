@@ -5,6 +5,16 @@
 // `agy acp --stdio`.
 //
 // Usage: node tools/fake-agent.mjs            (driven by the gateway)
+//
+// The gateway also runs `agy usage --json` and `agy conversations list` through
+// the configured binary. This fake agent speaks neither, and used to wait
+// forever on stdin for a JSON-RPC line that never came — one stuck process per
+// call. Anything that is not an ACP stdio server exits immediately.
+
+const args = process.argv.slice(2)
+if (!args.includes("--stdio")) {
+  process.exit(0)
+}
 
 let buf = ""
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\n")
