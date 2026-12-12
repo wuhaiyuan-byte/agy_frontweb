@@ -36,11 +36,21 @@
     transition: background .12s var(--ease), color .12s var(--ease);
   }
   .l-item:hover { background: var(--overlay-hover); color: var(--text-base); }
-  .l-item.on { background: var(--overlay-pressed); color: var(--text-base); border-color: var(--border-muted); }
+  /* The selected conversation is the one anchor in the list, so it gets the
+     darkest step of the ramp that still reads as grey rather than black
+     (#242424), with light text. Hovering it lightens a step so it stays
+     distinguishable from the plain hover state. */
+  .l-item.on { background: var(--grey-1000); color: var(--text-contrast); border-color: transparent; }
+  .l-item.on:hover { background: var(--grey-900); }
   .l-top { display: flex; align-items: baseline; gap: 6px; }
   .l-name { flex: 1; min-width: 0; font-size: var(--fs-small); line-height: var(--lh-compact);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .l-item.on .l-name { font-weight: var(--fw-medium); color: var(--text-base); }
+  .l-item.on .l-name { font-weight: var(--fw-medium); color: var(--text-contrast); }
+  .l-item.on .l-meta { color: var(--grey-500); }
+  .l-item.on .l-ws { background: rgba(255, 255, 255, 0.12); color: var(--grey-300); }
+  .l-item.on .l-edit { color: var(--grey-400); }
+  .l-item.on .l-edit:hover { color: var(--text-contrast); }
+  .l-item.on .l-del:hover { color: #f17471; }
   .l-meta { flex: none; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
   .l-edit {
     flex: none; border: 0; background: transparent; cursor: pointer; padding: 0 2px;
@@ -172,6 +182,17 @@
   .c-hint { font-size: var(--fs-small); color: var(--text-faint); margin-right: 4px;
     white-space: nowrap; }
 
+  /* Shown when the agent's own history has moved past our transcript — the
+     terminal view runs its own agy on the same conversation. */
+  #stale-bar { flex: none; display: flex; align-items: center; justify-content: center;
+    gap: var(--sp-5); margin: 0 auto var(--sp-3); max-width: var(--col-content);
+    padding: var(--sp-3) var(--sp-5); border: 1px solid var(--border-base);
+    border-radius: var(--r-md); background: var(--bg-layer-2);
+    font-size: var(--fs-sm); line-height: var(--lh-base); color: var(--text-muted); }
+  #stale-bar .btn-primary { height: var(--control-h-sm); padding: 0 var(--sp-5);
+    font-size: var(--fs-xs); flex: none; }
+  #stale-bar[hidden] { display: none; }
+
   #composer { flex: none; padding: var(--sp-4) var(--sp-7) var(--sp-6); }
   #composer-form { max-width: var(--col-content); margin: 0 auto; border: 1px solid var(--border-base);
     border-radius: var(--r-xl); background: var(--bg-surface);
@@ -190,6 +211,20 @@
     padding: 0 24px 0 var(--sp-4); box-shadow: none; background-color: transparent;
     border-color: transparent; font-size: var(--fs-sm); }
   .c-row .select:hover { background: var(--overlay-hover); }
+
+  /* "No approval" switch for this session. Monochrome like everything else;
+     the filled state plus the label is what says it is on. */
+  .auto-toggle { display: inline-flex; align-items: center; gap: var(--sp-3); flex: none;
+    height: var(--control-h-md); padding: 0 var(--sp-4); border: 1px solid var(--border-base);
+    border-radius: var(--r-pill); background: transparent; color: var(--text-faint);
+    font-size: var(--fs-xs); line-height: var(--lh-compact); cursor: pointer;
+    transition: background 0.12s var(--ease), color 0.12s var(--ease), border-color 0.12s var(--ease); }
+  .auto-toggle:hover { background: var(--overlay-hover); color: var(--text-muted); }
+  .auto-toggle .knob { width: 8px; height: 8px; border-radius: var(--r-pill);
+    background: var(--icon-faint); transition: background 0.12s var(--ease); }
+  .auto-toggle[aria-pressed="true"] { background: var(--grey-1000); color: var(--text-contrast);
+    border-color: transparent; }
+  .auto-toggle[aria-pressed="true"] .knob { background: var(--text-contrast); }
   .c-btn { width: var(--control-h-md); height: var(--control-h-md); flex: none; border-radius: var(--r-sm);
     border: 0; background: transparent; color: var(--text-muted); cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center;
@@ -295,12 +330,21 @@
         <span class="chip"><span class="spin" id="working-spin">⡿</span><span id="working-text"></span></span>
       </div>
 
+      <div id="stale-bar" hidden>
+        <span id="stale-text"></span>
+        <button type="button" id="stale-sync" class="btn-primary">同步最新</button>
+      </div>
+
       <footer id="composer">
         <div id="slash-menu" hidden></div>
         <form id="composer-form">
           <textarea id="input" rows="1" placeholder="Add follow-up, / for commands, @ for context..."></textarea>
           <div class="c-row">
             <span id="config-selects" class="config-selects"></span>
+            <button type="button" id="auto-approve" class="auto-toggle" aria-pressed="false"
+              title="免审批：这个会话里 agent 的所有授权请求自动放行（默认关）">
+              <span class="knob"></span><span class="lbl">免审批</span>
+            </button>
             <span class="sp"></span>
               <span id="c-hint" class="c-hint" hidden>esc to cancel</span>
             <button type="button" id="stop" class="c-btn" title="停止（Esc）" hidden>■</button>

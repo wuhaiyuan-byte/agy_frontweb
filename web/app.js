@@ -51,6 +51,9 @@ const state = {
   defaultCwd: "",
   // Text typed before a session exists; sent once the session is created.
   pendingPrompt: null,
+  // "No approval" mode for the conversation on screen.
+  autoApprove: false,
+  syncing: false,
   backoff: 500,
   reconnectTimer: null,
   slashItems: [],
@@ -68,15 +71,50 @@ const state = {
 const esc = (s) =>
   String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
 
+// Anything that must survive the remaining passes untouched is parked in
+// `stash` and put back at the end: code spans (never linkified) and the anchors
+// we build (so the bare-URL pass cannot re-wrap a URL already inside an href).
+function linkHtml(href, text) {
+  const remote = /^file:/i.test(href)
+  const title = remote
+    ? ' title="远端机器上的路径（file://）—— 本机浏览器打不开，右键可复制地址"'
+    : ""
+  return `<a href="${href}" target="_blank" rel="noopener noreferrer"${title}>${text}</a>`
+}
+
 function inline(src) {
   let out = esc(src)
-  out = out.replace(/`([^`\n]+)`/g, (_, c) => `<code>${c}</code>`)
+  const stash = []
+  const keep = (html) => {
+    stash.push(html)
+    return `\u0000${stash.length - 1}\u0000`
+  }
+
+  out = out.replace(/`([^`\n]+)`/g, (_, c) => {
+    // The agent habitually wraps paths and URLs in backticks. A code span that
+    // is exactly a URL is rendered as a plain link instead of a grey code chip:
+    // the one link the user wants must not be the one that is dead, and a link
+    // reads better as a link than as code.
+    const t = c.trim()
+    if (/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(t)) return keep(linkHtml(t, t))
+    return keep(`<code>${c}</code>`)
+  })
   out = out.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
   out = out.replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+
+  // Markdown links, whatever the scheme — the agent writes file:// links for
+  // paths on the remote machine, and those used to stay as raw text.
   out = out.replace(
-    /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,
-    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
+    /\[([^\]\n]+)\]\(([a-z][a-z0-9+.-]*:\/\/[^\s)]+|mailto:[^\s)]+)\)/gi,
+    (_, text, url) => keep(linkHtml(url, text)),
   )
+  // Bare URLs.
+  out = out.replace(
+    /(^|[\s(（【"'：:])(https?:\/\/[^\s<>"'）】，。、；：]+)/g,
+    (_, pre, url) => `${pre}${keep(linkHtml(url, url))}`,
+  )
+
+  out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => stash[Number(i)])
   return out
 }
 
@@ -628,11 +666,15 @@ function pushPlan(entries) {
 // The agent's TUI words its prompt "Read: /path" / "Command: …"; ACP only
 // sends a tool kind, so map it the same way.
 const PERM_LABEL = { read: "Read", execute: "Command", edit: "Edit" }
+// The agent only offers allow_once / reject_once over ACP — there is no
+// "always" — so the wording says so instead of borrowing the TUI's, where
+// "Yes, allow access" only reads as one-time because a permanent option sits
+// next to it.
 const PERM_BUTTON = {
-  allow_once: "Yes, allow access",
-  allow_always: "Yes, and always allow",
-  reject_once: "No, deny access",
-  reject_always: "No, and always deny",
+  allow_once: "允许这一次",
+  allow_always: "允许并记住",
+  reject_once: "拒绝这一次",
+  reject_always: "拒绝并记住",
 }
 
 function pushPermission(msg) {
@@ -646,6 +688,12 @@ function pushPermission(msg) {
   const label = PERM_LABEL[tc.kind] || "Target"
   const target = msg.path || toolDetail(tc) || ""
   part.permSummary = `${cat}${target ? ` · ${label} ${target}` : ""}`
+
+  if (msg.autoApproved) {
+    part.el.className = "p-note"
+    part.el.textContent = `⚡ 免审批自动放行：${part.permSummary}`
+    return
+  }
 
   if (msg.resolved) {
     part.el.className = "p-note"
@@ -842,6 +890,8 @@ function handle(msg) {
       els.title.textContent = msg.session.title || "新会话"
       setTopbarTitle(msg.session.title || "新会话")
       fillConfig(msg.configOptions, msg.models, msg.modes, Boolean(msg.session?.view))
+      setAutoApprove(Boolean(msg.session?.autoApprove), false)
+      checkStale()
       renderList()
       if (state.pendingPrompt) {
         const pending = state.pendingPrompt
@@ -873,6 +923,9 @@ function handle(msg) {
       break
     case "permission":
       pushPermission(msg)
+      break
+    case "autoApprove":
+      setAutoApprove(Boolean(msg.value), false)
       break
     case "permission_resolved":
       settlePermission(msg.requestId, msg.optionId ?? "已取消")
@@ -1108,7 +1161,7 @@ function submit() {
     // that. So the session is created here, by the first thing the user typed,
     // and the text goes out as soon as the agent reports ready.
     state.pendingPrompt = text
-    send({ t: "new", cwd: state.defaultCwd })
+    send({ t: "new", cwd: state.defaultCwd, autoApprove: state.autoApprove })
     return
   }
 
@@ -1448,6 +1501,7 @@ function newConversation() {
   state.pendingPrompt = null
   state.pendingConversation = null
   clearStream()
+  hideStale()
   els.title.textContent = "新会话"
   setTopbarTitle("新会话")
   // No agent yet, so show the defaults the session will start with.
@@ -1459,6 +1513,80 @@ function newConversation() {
 }
 
 $("l-new")?.addEventListener("click", newConversation)
+
+/** Reflects the session's "no approval" mode in the switch. */
+function setAutoApprove(value, notify = true) {
+  state.autoApprove = value
+  const btn = $("auto-approve")
+  if (btn) btn.setAttribute("aria-pressed", value ? "true" : "false")
+  if (!notify) return
+  // No session yet: the flag rides along when the first message creates one.
+  if (state.sessionId) send({ t: "autoApprove", value })
+  addNote(value ? "已开启免审批：这个会话的授权请求会自动放行" : "已关闭免审批：授权请求会再次询问")
+}
+
+$("auto-approve")?.addEventListener("click", () => setAutoApprove(!state.autoApprove))
+
+// ------------------------------------------------- transcript freshness
+// The gateway's transcript can be behind the agent's own history, because the
+// terminal view runs its own `agy` on the same conversation. Opening a
+// conversation is instant and reads our transcript, so ask whether it is stale
+// and offer a one-click rebuild from the agent.
+
+function hideStale() {
+  const bar = $("stale-bar")
+  if (bar) bar.hidden = true
+}
+
+async function checkStale() {
+  hideStale()
+  const id = state.conversationId
+  if (!id) return
+  try {
+    const res = await apiFetch(`/api/conversations/${encodeURIComponent(id)}/stale`)
+    if (!res.ok) return
+    const body = await res.json()
+    if (!body.stale || state.conversationId !== id) return
+    const bar = $("stale-bar")
+    $("stale-text").textContent =
+      body.reason === "never synced"
+        ? "这个对话还没和 agent 的历史对齐过，网页显示的可能不是最新。"
+        : "这个对话在别处（终端）继续过，网页显示的不是最新。"
+    bar.hidden = false
+  } catch {
+    /* a failed check must never block the chat */
+  }
+}
+
+async function syncConversation() {
+  const id = state.conversationId
+  if (!id || state.syncing) return
+  const btn = $("stale-sync")
+  state.syncing = true
+  btn.disabled = true
+  btn.textContent = "同步中…"
+  try {
+    const res = await apiFetch(`/api/conversations/${encodeURIComponent(id)}/sync`, { method: "POST" })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`)
+    hideStale()
+    // Re-attach to the session that just rebuilt the transcript.
+    state.lastSeq = 0
+    clearStream()
+    state.sessionId = null
+    state.ready = false
+    send({ t: "attach", sessionId: body.sessionId, since: 0 })
+    addNote(`已从 agent 同步：${body.events} 条事件`)
+  } catch (err) {
+    addError(`同步失败：${err.message}`)
+  } finally {
+    state.syncing = false
+    btn.disabled = false
+    btn.textContent = "同步最新"
+  }
+}
+
+$("stale-sync")?.addEventListener("click", syncConversation)
 
 els.lSearch.addEventListener("input", renderList)
 els.lRefresh?.addEventListener("click", () => loadResume(true))
