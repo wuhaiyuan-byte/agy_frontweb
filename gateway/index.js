@@ -285,6 +285,70 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Is our transcript for this conversation behind the agent's? Compares what
+  // `agy conversations list` reports now with the snapshot taken when the
+  // transcript was last built. No snapshot yet means "cannot tell" — and a
+  // conversation the gateway has never synced may well be behind.
+  const cstale = url.pathname.match(/^\/api\/conversations\/([0-9a-f-]{36})\/stale$/)
+  if (cstale && req.method === "GET") {
+    if (!authorized(req)) return send(res, 401, { error: "unauthorized" })
+    try {
+      const info = sessions.transcriptInfo(cstale[1])
+      const row = (await listConversations({ cfg, ssh })).find((c) => c.id === cstale[1])
+      const now = row ? { size: row.size ?? null, modifiedAt: row.modifiedAt ?? null } : null
+      const snap = info?.snapshot ?? null
+      // `agy conversations list` reports the modification time to the minute and
+      // the gateway re-derives a clock offset on every call, so the same
+      // untouched conversation can come back a few seconds apart. Only a real
+      // change — a different size, or a different minute — counts.
+      const movedBy = now && snap ? Math.abs((now.modifiedAt ?? 0) - (snap.modifiedAt ?? 0)) : 0
+      const stale = Boolean(
+        info &&
+          now &&
+          // A snapshot only proves anything if the agent's own replay confirmed
+          // our transcript at the time. Older records carry none.
+          (!snap || snap.verified !== true || snap.size !== now.size || movedBy > 90_000),
+      )
+      return send(res, 200, {
+        stale,
+        reason: !info
+          ? "no transcript"
+          : !snap || snap.verified !== true
+            ? "never synced"
+            : stale
+              ? "changed elsewhere"
+              : null,
+        agent: now,
+        snapshot: snap,
+        transcriptAt: info?.transcriptAt ?? null,
+      })
+    } catch (err) {
+      return send(res, 500, { error: err.message })
+    }
+  }
+
+  // Rebuild the transcript from the agent's own history.
+  const csync = url.pathname.match(/^\/api\/conversations\/([0-9a-f-]{36})\/sync$/)
+  if (csync && req.method === "POST") {
+    if (!authorized(req)) return send(res, 401, { error: "unauthorized" })
+    try {
+      const cwd = normalizeWorkdir(cfg.ssh.defaultWorkdir || cfg.ssh.workdirRoot)
+      const s = await sessions.syncConversation({ conversationId: csync[1], cwd })
+      const row = (await listConversations({ cfg, ssh })).find((c) => c.id === csync[1])
+      if (row) {
+        sessions.recordSnapshot(csync[1], {
+          size: row.size ?? null,
+          modifiedAt: row.modifiedAt ?? null,
+          verified: true,
+        })
+      }
+      guard.audit("gateway", { event: "conversation_sync", id: csync[1], session: s.id })
+      return send(res, 200, { ok: true, sessionId: s.id, events: s.events.length })
+    } catch (err) {
+      return send(res, 500, { error: err.message })
+    }
+  }
+
   // Delete a saved conversation through the agent's own CLI.
   const cdel = url.pathname.match(/^\/api\/conversations\/([0-9a-f-]{36})$/)
   if (cdel && req.method === "DELETE") {
@@ -559,6 +623,27 @@ wss.on("connection", (ws, req) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: "error", message }))
   }
 
+  /**
+   * Remembers what `agy conversations list` reports for a conversation, so a
+   * later change can be recognised as "it moved on somewhere else". Only taken
+   * when a real agent session was built — a read-only view must stay instant.
+   */
+  const snapshotConversation = async (id, verified = false) => {
+    if (!id) return
+    try {
+      const row = (await listConversations({ cfg, ssh })).find((c) => c.id === id)
+      if (row) {
+        sessions.recordSnapshot(id, {
+          size: row.size ?? null,
+          modifiedAt: row.modifiedAt ?? null,
+          // Only a transcript the agent's replay has confirmed is trustworthy;
+          // otherwise the freshness check must keep offering a sync.
+          verified: Boolean(verified),
+        })
+      }
+    } catch {}
+  }
+
   const attach = (s, since) => {
     detach()
     session = s
@@ -598,6 +683,7 @@ wss.on("connection", (ws, req) => {
     for (const p of s.pendingPermissions()) {
       ws.send(JSON.stringify({ ...p, replayed: true }))
     }
+    if (!s.isView) void snapshotConversation(s.acpSessionId, s.inSync)
   }
 
   ws.on("message", async (raw) => {
@@ -612,7 +698,9 @@ wss.on("connection", (ws, req) => {
       switch (msg.t) {
         case "new": {
           const cwd = normalizeWorkdir(msg.cwd)
-          const s = await sessions.create({ cwd })
+          // The switch may already be on before the first message creates the
+          // session, so carry it over instead of silently starting with it off.
+          const s = await sessions.create({ cwd, autoApprove: Boolean(msg.autoApprove) })
           attach(s, 0)
           break
         }
@@ -662,6 +750,7 @@ wss.on("connection", (ws, req) => {
             const live = await sessions.upgrade(session)
             attach(live, live.seq)
             session = live
+            void snapshotConversation(live.acpSessionId, live.inSync)
             live.prompt(text, { remote: req.socket.remoteAddress, echo: false }).catch((err) => {
               if (err instanceof ComplianceError) fail(err.message)
             })
@@ -682,6 +771,20 @@ wss.on("connection", (ws, req) => {
             fail("that permission request is no longer pending")
           }
           break
+        case "autoApprove": {
+          // Per-session "no approval" mode. Off by default; the user turns it
+          // on for the conversation they are looking at.
+          if (!session) return fail("no session")
+          const value = Boolean(msg.value)
+          if (!sessions.setAutoApprove(session.id, value)) return fail("no session")
+          guard.audit("gateway", {
+            event: value ? "auto_approve_on" : "auto_approve_off",
+            session: session.id,
+            remote: req.socket.remoteAddress,
+          })
+          ws.send(JSON.stringify({ t: "autoApprove", value, sessionId: session.id }))
+          break
+        }
         case "config":
           if (!session) return fail("no session")
           if (session.isView) return fail("先发一条消息连上 agent，再切换模型 / 强度")

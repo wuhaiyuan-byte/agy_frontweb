@@ -43,6 +43,14 @@ export class SessionHistory {
     return kept
   }
 
+  /** Empties the transcript, for when the agent's own history replaces ours. */
+  reset() {
+    try {
+      fs.mkdirSync(path.dirname(this.#file), { recursive: true })
+      fs.writeFileSync(this.#file, "")
+    } catch {}
+  }
+
   append(entry) {
     try {
       fs.mkdirSync(path.dirname(this.#file), { recursive: true })

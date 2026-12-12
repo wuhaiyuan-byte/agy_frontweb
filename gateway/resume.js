@@ -4,7 +4,13 @@ import { hostRun } from "./terminal.js"
 // The agent's own `/resume` picker renders one row per conversation:
 //   > [CURRENT] <title>   [<workspace>]   <n> steps   <age> ago
 // and a footer telling us which slice of the list is on screen.
-const TAIL = /(\d+)\s+steps\s+(\d+[smhd])\s+ago\s*$/
+// A row ends with its step count and an age, and the agent uses three forms:
+// "just now", a relative age ("9m ago", "2d ago") and, for older ones, a
+// calendar date ("Dec 8"). Matching only some of them silently dropped
+// conversations — and because a page is only accepted when it holds as many
+// rows as the footer claims, one unmatched row can fail the whole scrape.
+const TAIL =
+  /(\d+)\s+steps\s+(just now|\d+[smhd]\s+ago|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2})\s*$/
 const FOOT = /\[(\d+)-(\d+)\s+of\s+(\d+)\s+items\]/
 // The picker is on screen once its search hint is. The pagination footer is not
 // a reliable signal: the picker only prints it when the list needs more than

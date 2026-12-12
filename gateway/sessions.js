@@ -52,6 +52,18 @@ function resolveBinary(bin) {
  * The agent owns its own login. This class never reads, copies or forwards any
  * Antigravity credential.
  */
+/**
+ * The user's own text, from either a transcript entry ({payload}) or a raw ACP
+ * update ({sessionUpdate, content}). The load-time comparison feeds it both.
+ */
+function userTextOf(x) {
+  const p = x?.payload
+  if (p?.t === "user") return String(p.text ?? "")
+  const u = p?.update ?? (x?.sessionUpdate ? x : null)
+  if (u?.sessionUpdate === "user_message_chunk") return String(u.content?.text ?? "")
+  return ""
+}
+
 /** True while the OS still has a process with this pid. */
 function alive(pid) {
   try {
@@ -77,6 +89,8 @@ export class AgentSession extends EventEmitter {
     title = "",
     history = null,
     explicitLoad = false,
+    autoApprove = false,
+    replaceTranscript = false,
   }) {
     super()
     this.#cfg = cfg
@@ -98,6 +112,19 @@ export class AgentSession extends EventEmitter {
     this._history = history
     this._suppressReplay = false
     this._explicitLoad = explicitLoad
+    // "The agent's history wins": rebuild our transcript from its replay.
+    this._replaceTranscript = replaceTranscript
+    this._loadBuffer = null
+    // True once a load has shown our transcript matches the agent's history.
+    this.inSync = false
+    // What `agy conversations list` reported for this conversation when we
+    // last (re)built its transcript — a change since then means it moved on
+    // somewhere else (the terminal view runs its own agy on the same
+    // conversation).
+    this.snapshot = null
+    // Per-session "no approval" mode. Off unless the user turns it on for this
+    // session; `acp.autoApprove` in the config is the global equivalent.
+    this.autoApprove = autoApprove
     this._thoughtStart = null
 
     // The gateway owns the transcript: restore it from its own store instead
@@ -161,9 +188,12 @@ export class AgentSession extends EventEmitter {
         this._thoughtStart = null
         this.#push({ t: "thought_end", ms })
       }
-      // While loading, ignore the agent's replay when we already have our own
-      // transcript. Config state is still accepted.
-      if (this._suppressReplay && !LOAD_WINDOW_KEEP.has(update.sessionUpdate)) return
+      // While loading, nothing is pushed: the replay is buffered so we can
+      // decide afterwards whether it replaces our transcript or is dropped.
+      if (this._suppressReplay) {
+        this._loadBuffer?.push(update)
+        return
+      }
       this.#push({ t: "update", update })
     })
 
@@ -203,11 +233,12 @@ export class AgentSession extends EventEmitter {
     const wantLoad = Boolean(this.acpSessionId)
 
     if (wantLoad) {
-      // Two possible histories: the gateway's own transcript, or whatever the
-      // agent replays. If we already have a transcript it is authoritative and
-      // the agent's replay is dropped; if we do not (a conversation opened for
-      // the first time) the agent's replay is the only history there is.
-      this._suppressReplay = this.events.length > 0
+      // Two possible histories: the gateway's own transcript, and whatever the
+      // agent replays. Ours is only authoritative while the conversation has
+      // not moved on elsewhere — the agent's replay is what tells us that.
+      const buffer = []
+      this._loadBuffer = buffer
+      this._suppressReplay = true
       try {
         const loaded = await withTimeout(
           this.peer.request("session/load", {
@@ -222,6 +253,29 @@ export class AgentSession extends EventEmitter {
         this.models = loaded?.models ?? null
         this.modes = loaded?.modes ?? null
         this.configOptions = loaded?.configOptions ?? this.configOptions ?? []
+
+        const ours = this.events.map(userTextOf).filter(Boolean)
+        const theirs = buffer.map(userTextOf).filter(Boolean)
+        const behind = theirs.some((t) => !ours.includes(t))
+        // The agent's history is authoritative; ours only counts while it has
+        // not moved on without us.
+        this.inSync = !behind
+        if (this._replaceTranscript || (this.events.length > 0 && behind)) {
+          // The agent knows about turns we never saw: its history replaces ours
+          // instead of being dropped, so the web shows what the terminal shows.
+          this._history?.reset()
+          this.events = []
+          this.seq = 0
+          for (const update of buffer) this.#push({ t: "update", update })
+        } else if (this.events.length === 0) {
+          // First time we see this conversation: its replay is all there is.
+          for (const update of buffer) this.#push({ t: "update", update })
+        } else {
+          // We are up to date; keep our transcript and take config state only.
+          for (const update of buffer) {
+            if (LOAD_WINDOW_KEEP.has(update.sessionUpdate)) this.#push({ t: "update", update })
+          }
+        }
       } catch (err) {
         this.acpSessionId = null
         this.#push({
@@ -229,6 +283,7 @@ export class AgentSession extends EventEmitter {
           message: `could not load that conversation (${err.message}); continuing in a new one`,
         })
       } finally {
+        this._loadBuffer = null
         // Give late notifications a moment to land before re-enabling.
         setTimeout(() => {
           this._suppressReplay = false
@@ -381,9 +436,27 @@ export class AgentSession extends EventEmitter {
     const options = params.options ?? []
     const toolCall = params.toolCall ?? {}
 
-    if (this.#cfg.acp.autoApprove) {
-      const allow = options.find((o) => o.kind === "allow_once") ?? options.find((o) => String(o.kind).startsWith("allow"))
-      this.#guard?.audit(this.id, { event: "permission_auto_approved", toolCall: toolCall.title })
+    const auto = this.autoApprove || this.#cfg.acp.autoApprove
+    if (auto) {
+      const allow =
+        options.find((o) => o.kind === "allow_once") ??
+        options.find((o) => String(o.kind).startsWith("allow"))
+      this.#guard?.audit(this.id, {
+        event: "permission_auto_approved",
+        toolCall: toolCall.title,
+        scope: this.autoApprove ? "session" : "config",
+      })
+      // Still recorded, so the transcript shows what went through without a
+      // prompt instead of silently hiding it.
+      this.#pushOnce({
+        t: "permission",
+        requestId: `${this.id}:${id}`,
+        toolCall,
+        options,
+        resolved: true,
+        autoApproved: true,
+        ...this.#describePermission(toolCall),
+      })
       return this.peer.respond(id, {
         outcome: allow ? { outcome: "selected", optionId: allow.optionId } : { outcome: "cancelled" },
       })
@@ -543,6 +616,9 @@ export class AgentSession extends EventEmitter {
       // Remembered so a later read-only view can show the real model / effort
       // instead of a placeholder.
       configOptions: this.configOptions?.length ? this.configOptions : undefined,
+      autoApprove: this.autoApprove,
+      inSync: this.inSync,
+      snapshot: this.snapshot,
     }
   }
 
@@ -591,12 +667,14 @@ export class AgentSession extends EventEmitter {
  * moment the user actually sends something.
  */
 export class ViewSession extends EventEmitter {
-  constructor({ id, cwd, acpSessionId, title = "", history = null, configOptions = [] }) {
+  constructor({ id, cwd, acpSessionId, title = "", history = null, configOptions = [], autoApprove = false }) {
     super()
     this.id = id
     this.cwd = cwd
     this.acpSessionId = acpSessionId
     this.title = title
+    // Carried over when the view is upgraded to a live session.
+    this.autoApprove = autoApprove
     // What the agent last reported for this conversation, if the gateway has
     // seen it; empty for a conversation it has never connected.
     this.configOptions = configOptions ?? []
@@ -647,6 +725,7 @@ export class ViewSession extends EventEmitter {
       seq: this.seq,
       view: true,
       configOptions: this.configOptions?.length ? this.configOptions : undefined,
+      autoApprove: this.autoApprove,
     }
   }
 
@@ -712,6 +791,94 @@ export class SessionManager extends EventEmitter {
     return Math.max(1, Number(this.#cfg.sessions?.maxLive ?? 3))
   }
 
+  /**
+   * Turns "no approval" mode on or off for one session.
+   *
+   * The user decides per session; nothing is changed globally. Applies
+   * immediately — no agent restart — because the gateway answers the agent's
+   * permission request with the option the agent itself offered.
+   */
+  setAutoApprove(id, value) {
+    const session = this.#sessions.get(id)
+    if (!session) return false
+    session.autoApprove = Boolean(value)
+    const rec = this.#records.get(id)
+    if (rec) rec.autoApprove = session.autoApprove
+    this.#persist()
+    return true
+  }
+
+  /**
+   * What we recorded about a conversation when its transcript was last built,
+   * plus the transcript's own last write.
+   */
+  transcriptInfo(conversationId) {
+    const best = this.#bestRecord(conversationId)
+    if (!best) return null
+    let transcriptAt = 0
+    try {
+      transcriptAt = fs.statSync(this.#historyFor(best.id).file).mtimeMs
+    } catch {}
+    return {
+      sessionId: best.id,
+      transcriptAt,
+      snapshot: best.snapshot ?? null,
+      state: this.#sessions.get(best.id)?.state ?? best.state ?? null,
+    }
+  }
+
+  /** Remembers what `agy conversations list` reports for a conversation now. */
+  recordSnapshot(conversationId, snapshot) {
+    for (const rec of this.#records.values()) {
+      if (rec?.acpSessionId === conversationId) rec.snapshot = snapshot
+    }
+    const live = [...this.#sessions.values()].find((s) => s.acpSessionId === conversationId)
+    if (live) live.snapshot = snapshot
+    this.#persist()
+  }
+
+  /**
+   * Rebuilds a conversation's transcript from the agent's own history.
+   *
+   * The terminal view runs its own `agy` on the same conversation, so the
+   * gateway's transcript can be behind. This spawns an agent, loads the
+   * conversation and replaces our transcript with the replay, so the web shows
+   * exactly what the terminal shows.
+   */
+  async syncConversation({ conversationId, cwd }) {
+    const existing = [...this.#sessions.values()].find((s) => s.acpSessionId === conversationId)
+    const best = this.#bestRecord(conversationId)
+    const id = existing?.id ?? best?.id ?? crypto.randomUUID()
+    if (existing) {
+      existing.destroyed = true
+      this.#sessions.delete(id)
+      await existing.close()
+    }
+    const session = new AgentSession({
+      cfg: this.#cfg,
+      ssh: this.#ssh,
+      guard: this.#guard,
+      id,
+      cwd: existing?.cwd ?? cwd,
+      acpSessionId: conversationId,
+      title: existing?.title ?? best?.title ?? "",
+      history: this.#historyFor(id),
+      explicitLoad: true,
+      replaceTranscript: true,
+      autoApprove: Boolean(existing?.autoApprove ?? best?.autoApprove),
+    })
+    this.#sessions.set(id, session)
+    this.#wire(session)
+    try {
+      await session.start()
+    } finally {
+      this.#records.set(id, session.summary())
+      this.#persist()
+    }
+    await this.#evict(id)
+    return session
+  }
+
   /** A browser socket is now attached: this session must survive eviction. */
   pin(id) {
     this.#pins.set(id, (this.#pins.get(id) ?? 0) + 1)
@@ -760,7 +927,7 @@ export class SessionManager extends EventEmitter {
     return this.#historyDir ? new SessionHistory(this.#historyDir, id, RING_SIZE) : null
   }
 
-  async create({ cwd }) {
+  async create({ cwd, autoApprove = false }) {
     await this.#evict(null, 1)
     const id = crypto.randomUUID()
     const session = new AgentSession({
@@ -770,6 +937,7 @@ export class SessionManager extends EventEmitter {
       id,
       cwd,
       history: this.#historyFor(id),
+      autoApprove: Boolean(autoApprove),
     })
     this.#track(session)
     try {
@@ -915,6 +1083,7 @@ export class SessionManager extends EventEmitter {
         title: best.title ?? "",
         history: this.#historyFor(best.id),
         configOptions: best.configOptions ?? [],
+        autoApprove: Boolean(best.autoApprove),
       })
       if (view.events.length) {
         this.#track(view)
@@ -944,6 +1113,7 @@ export class SessionManager extends EventEmitter {
       title: view.title,
       history: this.#historyFor(view.id),
       explicitLoad: true,
+      autoApprove: Boolean(view.autoApprove),
     })
     this.#sessions.set(session.id, session)
     this.#wire(session)
